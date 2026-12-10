@@ -51,6 +51,7 @@
 
 <div class="bar" id="top">
   <span id="title">ビビアミ作戦ボード</span>
+  <span id="status" style="font-size:12px;color:#fff9">⚪ 接続中…</span>
   <button id="undo" title="ひとつ戻す">↶ 戻す</button>
   <button id="clear" title="全部消す">全消去</button>
   <button id="share" title="この作戦を共有するリンクをコピー">🔗 共有リンク</button>
@@ -95,6 +96,7 @@ const NS = "http://www.w3.org/2000/svg";
 let W = 0, H = 0, cam = {x:0, y:0, s:1};
 let tool = "move", color = COLORS[0], sym = "circle";
 let items = [], memos = [], history = [], seq = 1, sel = null; // sel: 選択中の駒・記号のid
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4);
 const KEY = "vividarmy-board-v1";
 
 // ---------- toolbar ----------
@@ -154,7 +156,7 @@ function draw(it,parent){
 }
 function render(){svg.innerHTML="";items.forEach(it=>draw(it));save();}
 function snapshot(){history.push(JSON.stringify(items));if(history.length>100)history.shift();}
-function save(){try{localStorage.setItem(KEY,JSON.stringify({items,memos,seq}));}catch(e){}}
+function save(){try{if(!online)localStorage.setItem(KEY,JSON.stringify({items,memos,seq}));}catch(e){}scheduleSync();}
 function nextNum(c){return items.filter(i=>i.t==="piece"&&i.c===c).length+1;}
 
 // ---------- pointer handling ----------
@@ -181,10 +183,10 @@ view.addEventListener("pointerdown",e=>{
     return;
   }
   const w=6/cam.s, r=16/cam.s;
-  if(tool==="arrow"){act={type:"arrow",it:{id:seq++,t:"arrow",c:color,w,x1:m.x,y1:m.y,x2:m.x,y2:m.y}};act.temp=draw(act.it);}
-  if(tool==="pen"){act={type:"pen",it:{id:seq++,t:"pen",c:color,w:w*0.7,p:[m.x,m.y]}};act.temp=draw(act.it);}
-  if(tool==="piece"){snapshot();sel=seq;items.push({id:seq++,t:"piece",c:color,r,x:m.x,y:m.y,n:nextNum(color)});render();}
-  if(tool==="sym"){snapshot();sel=seq;items.push({id:seq++,t:"sym",s:sym,c:color,r:r*1.3,x:m.x,y:m.y});render();}
+  if(tool==="arrow"){act={type:"arrow",it:{id:uid(),ts:Date.now(),t:"arrow",c:color,w,x1:m.x,y1:m.y,x2:m.x,y2:m.y}};act.temp=draw(act.it);}
+  if(tool==="pen"){act={type:"pen",it:{id:uid(),ts:Date.now(),t:"pen",c:color,w:w*0.7,p:[m.x,m.y]}};act.temp=draw(act.it);}
+  if(tool==="piece"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"piece",c:color,r,x:m.x,y:m.y,n:nextNum(color)});render();}
+  if(tool==="sym"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"sym",s:sym,c:color,r:r*1.3,x:m.x,y:m.y});render();}
 });
 view.addEventListener("pointermove",e=>{
   if(!pts.has(e.pointerId))return;
@@ -212,7 +214,7 @@ view.addEventListener("pointerup",up);view.addEventListener("pointercancel",up);
 
 // ---------- buttons ----------
 document.getElementById("undo").onclick=()=>{if(!history.length)return toast("これ以上戻せません");items=JSON.parse(history.pop());render();};
-document.getElementById("clear").onclick=()=>{if(!items.length)return;if(confirm("書き込みを全部消しますか？")){snapshot();items=[];render();toast("全部消しました（↶で戻せます）");}};
+document.getElementById("clear").onclick=()=>{if(!items.length)return;if(confirm(online?"書き込みを全部消しますか？\nみんなの画面からも消えます。":"書き込みを全部消しますか？")){snapshot();items=[];render();toast("全部消しました（↶で戻せます）");}};
 addEventListener("keydown",e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key==="z"){e.preventDefault();document.getElementById("undo").click();}});
 
 // 共有リンク：書き込みを圧縮してURLの後ろに付ける
@@ -220,6 +222,7 @@ async function pack(obj){const s=new Blob([JSON.stringify(obj)]).stream().pipeTh
 async function unpack(str){const b=atob(str.replace(/-/g,"+").replace(/_/g,"/"));const u=Uint8Array.from(b,c=>c.charCodeAt(0));const s=new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return JSON.parse(await new Response(s).text());}
 function round(o){return JSON.parse(JSON.stringify(o,(k,v)=>typeof v==="number"?Math.round(v*10)/10:v));}
 document.getElementById("share").onclick=async()=>{
+  if(online){const u=location.href.split("#")[0];try{await navigator.clipboard.writeText(u);toast("URLをコピーしました。仲間に送ればみんなで同じボードを見られます");}catch(e){prompt("このURLを仲間に送ってください",u);}return;}
   const url=location.href.split("#")[0]+"#p="+await pack(round({items,memos}));
   try{await navigator.clipboard.writeText(url);toast("共有リンクをコピーしました。LINEなどに貼ってください");}
   catch(e){prompt("このリンクをコピーしてください",url);}
@@ -240,18 +243,18 @@ const mlist=document.getElementById("mlist"),mname=document.getElementById("mnam
 try{mname.value=localStorage.getItem(KEY+"-name")||"";}catch(e){}
 function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function renderMemos(){
-  mlist.innerHTML=memos.length?memos.map((m,i)=>`<div class="msg"><div class="who">${esc(m.n||"名無し")}<span class="tm">${esc(m.t)}</span></div>${esc(m.x).replace(/\n/g,"<br>")}<button class="del" data-i="${i}" title="このメモを消す">×</button></div>`).join("")
+  mlist.innerHTML=memos.length?memos.map(m=>`<div class="msg"><div class="who">${esc(m.n||"名無し")}<span class="tm">${esc(m.t)}</span></div>${esc(m.x).replace(/\n/g,"<br>")}<button class="del" data-id="${esc(m.id)}" title="このメモを消す">×</button></div>`).join("")
     :'<div id="mempty">ここに作戦のメモが並びます。<br>下の欄に書いて「送信」してください。</div>';
   mlist.scrollTop=mlist.scrollHeight;save();
 }
 document.getElementById("mform").addEventListener("submit",e=>{
   e.preventDefault();const x=mtext.value.trim();if(!x)return;
   const d=new Date(),t=`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
-  memos.push({n:mname.value.trim(),t,x});try{localStorage.setItem(KEY+"-name",mname.value.trim());}catch(e){}
+  memos.push({id:uid(),ts:Date.now(),n:mname.value.trim(),t,x});try{localStorage.setItem(KEY+"-name",mname.value.trim());}catch(e){}
   mtext.value="";renderMemos();
 });
 mtext.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();document.getElementById("mform").requestSubmit();}});
-mlist.addEventListener("click",e=>{const b=e.target.closest(".del");if(b){memos.splice(+b.dataset.i,1);renderMemos();}});
+mlist.addEventListener("click",e=>{const b=e.target.closest(".del");if(b){memos=memos.filter(m=>String(m.id)!==b.dataset.id);renderMemos();}});
 const memoEl=document.getElementById("memo");
 document.getElementById("memobtn").onclick=()=>memoEl.classList.toggle("open");
 document.getElementById("mclose").onclick=()=>{if(innerWidth<=760)memoEl.classList.remove("open");else{memoEl.style.display="none";document.getElementById("memobtn").style.display="inline-block";}};
@@ -259,11 +262,65 @@ document.getElementById("memobtn").addEventListener("click",()=>{if(innerWidth>7
 // メモ欄の操作はマップに伝えない
 ["pointerdown","wheel"].forEach(ev=>memoEl.addEventListener(ev,e=>e.stopPropagation()));
 
+
+// ---------- みんなで共有（サーバーと同期） ----------
+let online=false, ver=null, syncTimer=null, sending=false;
+const synced={i:new Map(),m:new Map()};
+function setStatus(){document.getElementById("status").textContent=online?"🟢 みんなと共有中":"⚪ 自分だけ（共有なし）";}
+function scheduleSync(){if(!online)return;clearTimeout(syncTimer);syncTimer=setTimeout(pushSync,250);}
+function diffOps(){
+  const ops=[];
+  [["i",items],["m",memos]].forEach(([k,arr])=>{
+    const M=synced[k],cur=new Map(arr.map(x=>[String(x.id),JSON.stringify(x)]));
+    for(const [id,v] of cur)if(M.get(id)!==v)ops.push({k,id,v});
+    for(const id of M.keys())if(!cur.has(id))ops.push({k,id,v:null});
+  });
+  return ops;
+}
+async function pushSync(){
+  syncTimer=null;
+  if(sending){scheduleSync();return;}
+  if(act&&act.type!=="erase"){scheduleSync();return;} // ドラッグ中は離してから送る
+  const ops=diffOps();if(!ops.length)return;
+  sending=true;
+  try{
+    const r=await fetch("/api/board",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
+    if(r.ok)for(const o of ops){const M=synced[o.k];o.v==null?M.delete(o.id):M.set(o.id,o.v);}
+    else toast("保存に失敗しました。もう一度操作してください");
+  }catch(e){toast("通信エラー：書き込みが届いていないかもしれません");}
+  sending=false;
+}
+async function pull(force){
+  if((document.hidden&&!force)||act||syncTimer||sending)return;
+  try{
+    const r=await fetch("/api/board"+(ver!==null&&!force?"?v="+ver:""),{cache:"no-store"});
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    if(!online){online=true;setStatus();}
+    if(d.unchanged)return;
+    if(act||syncTimer||sending)return;
+    ver=d.v;synced.i=new Map(Object.entries(d.i||{}));synced.m=new Map(Object.entries(d.m||{}));
+    const byTs=(a,b)=>(a.ts||0)-(b.ts||0);
+    items=[...synced.i.values()].map(v=>JSON.parse(v)).sort(byTs);
+    memos=[...synced.m.values()].map(v=>JSON.parse(v)).sort(byTs);
+    if(sel!==null&&!items.some(i=>i.id===sel))sel=null;
+    render();renderMemos();
+  }catch(e){if(force){online=false;setStatus();}}
+}
+setInterval(()=>pull(false),2500);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)pull(false);});
+
 // ---------- start ----------
 img.onload=async()=>{
   W=img.naturalWidth;H=img.naturalHeight;img.width=W;img.height=H;
   svg.setAttribute("width",W);svg.setAttribute("height",H);svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
   fit();
+  await pull(true);setStatus();
+  if(online){
+    // 自分のブラウザに残っていた書き込みは、ボードが空なら引き継ぐ
+    if(!items.length&&!memos.length){try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(d&&((d.items||[]).length||(d.memos||[]).length)){items=(d.items||[]);memos=(d.memos||[]).map(m=>({id:m.id||uid(),ts:m.ts||Date.now(),...m}));render();renderMemos();toast("前の書き込みをみんなのボードに移しました");}}catch(e){}}
+    return;
+  }
   const m=location.hash.match(/#p=([\w-]+)/);
   if(m){try{const d=await unpack(m[1]);items=d.items||[];memos=d.memos||[];seq=Math.max(0,...items.map(i=>i.id))+1;toast("共有された作戦を開きました");}catch(e){toast("共有リンクを読み込めませんでした");}}
   else{try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(d){items=d.items||[];memos=d.memos||[];seq=d.seq||1;}}catch(e){}}
