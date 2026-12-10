@@ -14,7 +14,6 @@
   #stage img{display:block;pointer-events:none}
   #stage svg{position:absolute;left:0;top:0;overflow:visible}
   .bar{position:fixed;z-index:5;display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:var(--bar);padding:8px;border-radius:14px;box-shadow:0 4px 18px #0008}
-  #tools{left:50%;transform:translateX(-50%);bottom:12px;max-width:calc(100vw - 16px);justify-content:center}
   #top{left:12px;top:12px}
   button{background:var(--btn);color:var(--txt);border:0;border-radius:10px;padding:8px 11px;font-size:14px;font-weight:600;cursor:pointer;min-width:42px;font-family:inherit}
   button.on{background:var(--on);color:#222}
@@ -35,6 +34,26 @@
   #mform input,#mform textarea{width:100%;background:#11151d;color:var(--txt);border:1px solid #fff3;border-radius:8px;padding:8px;font-size:16px;font-family:inherit;user-select:text;-webkit-user-select:text}
   #mform textarea{resize:none;height:56px}
   #mform .row{display:flex;gap:6px}
+  /* 道具バー：左にドック。つまみ（▶）を押す・引っ張ると出てくる */
+  #dock{position:fixed;left:0;top:50%;z-index:5;display:flex;align-items:center;transform:translate(0,-50%);transition:transform .25s ease}
+  #dock.drag{transition:none}
+  #tools{position:static;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;max-height:calc(100vh - 150px);overflow-y:auto;border-radius:0 14px 14px 0;touch-action:pan-y;scrollbar-width:none}
+  #tools::-webkit-scrollbar{display:none}
+  #tools button{text-align:left;white-space:nowrap}
+  #tools .sep{width:100%;height:1px;margin:2px 0}
+  #colors{display:grid}
+  #colors,#symrow{grid-template-columns:repeat(3,30px);gap:6px;justify-content:center}
+  #symrow button{padding:6px 0;text-align:center;min-width:0}
+  #grip{width:30px;height:76px;background:var(--bar);border-radius:0 12px 12px 0;box-shadow:4px 4px 14px #0007;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;touch-action:none;font-size:15px;user-select:none}
+  #grip .dot{width:14px;height:14px;border-radius:50%;border:2px solid #fff}
+  #grip .arw{font-size:11px;color:#fff9}
+  @media(max-width:760px){
+    #tools{padding:6px}
+    #tools .lbl{display:none}
+    #tools button{text-align:center;padding:8px 6px}
+    #colors,#symrow{grid-template-columns:repeat(2,28px)}
+    #tools .sw{width:28px;height:28px;min-width:28px}
+  }
   #memobtn{display:none}
   @media(max-width:760px){
     #memo{left:8px;right:8px;width:auto;top:112px;bottom:auto;height:42vh;display:none}
@@ -59,13 +78,13 @@
   <button id="memobtn">📝 メモ</button>
 </div>
 
-<div class="bar" id="tools">
-  <button data-tool="move" class="on">✋ 移動</button>
-  <button data-tool="arrow">➜ 矢印</button>
-  <button data-tool="pen">✎ ペン</button>
-  <button data-tool="piece">● 駒</button>
-  <button data-tool="sym">◯ 記号</button>
-  <button data-tool="erase">⌫ 消す</button>
+<div id="dock"><div class="bar" id="tools">
+  <button data-tool="move" class="on">✋<span class="lbl"> 移動</span></button>
+  <button data-tool="arrow">➜<span class="lbl"> 矢印</span></button>
+  <button data-tool="pen">✎<span class="lbl"> ペン</span></button>
+  <button data-tool="piece">●<span class="lbl"> 駒</span></button>
+  <button data-tool="sym">◯<span class="lbl"> 記号</span></button>
+  <button data-tool="erase">⌫<span class="lbl"> 消す</span></button>
   <span class="sep"></span>
   <span id="colors"></span>
   <span class="sep" id="symsep" style="display:none"></span>
@@ -76,7 +95,7 @@
     <button data-sym="star">★</button>
     <button data-sym="flag">⚑</button>
   </span>
-</div>
+</div><div id="grip" title="道具を出す／しまう"><span id="gtool">✋</span><span class="dot" id="gdot"></span><span class="arw" id="garw">◀</span></div></div>
 <div id="memo">
   <h2>📝 作戦メモ <button id="mclose" style="padding:4px 10px">✕</button></h2>
   <div id="mlist"><div id="mempty">ここに作戦のメモが並びます。<br>下の欄に書いて「送信」してください。</div></div>
@@ -102,7 +121,7 @@ const KEY = "vividarmy-board-v1";
 // ---------- toolbar ----------
 const colorsEl = document.getElementById("colors");
 COLORS.forEach((c,i)=>{const b=document.createElement("button");b.className="sw"+(i?"":" on");b.style.background=c;b.onclick=()=>{color=c;[...colorsEl.children].forEach(x=>x.classList.toggle("on",x===b));};colorsEl.appendChild(b);});
-document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll("[data-tool]").forEach(x=>x.classList.toggle("on",x===b));view.classList.toggle("draw",tool!=="move");const s=tool==="sym";document.getElementById("symrow").style.display=s?"inline-flex":"none";document.getElementById("symsep").style.display=s?"":"none";});
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll("[data-tool]").forEach(x=>x.classList.toggle("on",x===b));view.classList.toggle("draw",tool!=="move");const s=tool==="sym";document.getElementById("symrow").style.display=s?"grid":"none";document.getElementById("symsep").style.display=s?"":"none";});
 document.querySelectorAll("[data-sym]").forEach(b=>b.onclick=()=>{sym=b.dataset.sym;document.querySelectorAll("[data-sym]").forEach(x=>x.classList.toggle("on",x===b));});
 function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),2200);}
 
@@ -309,6 +328,25 @@ async function pull(force){
 }
 setInterval(()=>pull(false),2500);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pull(false);});
+
+
+// ---------- 道具バーのドック（つまみで出し入れ） ----------
+const dock=document.getElementById("dock"),toolsEl=document.getElementById("tools"),grip=document.getElementById("grip");
+let dockOpen=innerWidth>760;
+try{const v=localStorage.getItem(KEY+"-dock");if(v!==null)dockOpen=v==="1";}catch(e){}
+function placeDock(){dock.style.transform=`translate(${dockOpen?0:-toolsEl.offsetWidth}px,-50%)`;document.getElementById("garw").textContent=dockOpen?"◀":"▶";try{localStorage.setItem(KEY+"-dock",dockOpen?"1":"0");}catch(e){}}
+function updGrip(){const b=document.querySelector("[data-tool].on");document.getElementById("gtool").textContent=b?b.textContent.trim().charAt(0):"✋";document.getElementById("gdot").style.background=color;}
+let gd=null;
+grip.addEventListener("pointerdown",e=>{grip.setPointerCapture(e.pointerId);gd={x:e.clientX,base:dockOpen?0:-toolsEl.offsetWidth,moved:false};dock.classList.add("drag");});
+grip.addEventListener("pointermove",e=>{if(!gd)return;const dx=e.clientX-gd.x;if(Math.abs(dx)>5)gd.moved=true;const w=toolsEl.offsetWidth,t=Math.min(0,Math.max(-w,gd.base+dx));dock.style.transform=`translate(${t}px,-50%)`;gd.t=t;});
+grip.addEventListener("pointerup",()=>{if(!gd)return;dock.classList.remove("drag");if(gd.moved)dockOpen=gd.t>-toolsEl.offsetWidth/2;else dockOpen=!dockOpen;gd=null;placeDock();});
+grip.addEventListener("pointercancel",()=>{gd=null;dock.classList.remove("drag");placeDock();});
+// スマホでは道具を選んだらしまう
+document.querySelectorAll("[data-tool]").forEach(b=>b.addEventListener("click",()=>{updGrip();if(innerWidth<=760&&b.dataset.tool!=="sym"){dockOpen=false;placeDock();}}));
+document.querySelectorAll("[data-sym]").forEach(b=>b.addEventListener("click",()=>{if(innerWidth<=760){dockOpen=false;placeDock();}}));
+colorsEl.addEventListener("click",updGrip);
+addEventListener("resize",placeDock);
+updGrip();requestAnimationFrame(placeDock);
 
 // ---------- start ----------
 img.onload=async()=>{
