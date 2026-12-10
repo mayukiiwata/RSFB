@@ -54,7 +54,9 @@
     #colors,#symrow{grid-template-columns:repeat(2,28px)}
     #tools .sw{width:28px;height:28px;min-width:28px}
   }
-  #memobtn{display:none}
+  #memobtn{display:none;position:relative}
+  #mbadge{display:none;position:absolute;top:-4px;right:-4px;width:14px;height:14px;border-radius:50%;background:#ff3b30;border:2px solid var(--bar)}
+  #mbadge.on{display:block}
   @media(max-width:760px){
     #memo{left:8px;right:8px;width:auto;top:112px;bottom:auto;height:42vh;display:none}
     #memo.open{display:flex}
@@ -75,7 +77,7 @@
   <button id="clear" title="全部消す">全消去</button>
   <button id="share" title="この作戦を共有するリンクをコピー">🔗 共有リンク</button>
   <button id="png" title="画像で保存">🖼 画像保存</button>
-  <button id="memobtn">📝 メモ</button>
+  <button id="memobtn">📝 メモ<span id="mbadge"></span></button>
 </div>
 
 <div id="dock"><div class="bar" id="tools">
@@ -264,7 +266,16 @@ function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",
 function renderMemos(){
   mlist.innerHTML=memos.length?memos.map(m=>`<div class="msg"><div class="who">${esc(m.n||"名無し")}<span class="tm">${esc(m.t)}</span></div>${esc(m.x).replace(/\n/g,"<br>")}<button class="del" data-id="${esc(m.id)}" title="このメモを消す">×</button></div>`).join("")
     :'<div id="mempty">ここに作戦のメモが並びます。<br>下の欄に書いて「送信」してください。</div>';
-  mlist.scrollTop=mlist.scrollHeight;save();
+  mlist.scrollTop=mlist.scrollHeight;save();updateBadge();
+}
+// 新しいメモの赤丸：メモ欄が閉じているあいだに増えたら表示
+let lastSeen=null;
+try{const v=localStorage.getItem(KEY+"-seen");if(v!==null)lastSeen=+v;}catch(e){}
+function memoVisible(){const m=document.getElementById("memo");return innerWidth>760?m.style.display!=="none":m.classList.contains("open");}
+function updateBadge(){
+  const maxTs=Math.max(0,...memos.map(m=>m.ts||0));
+  if(lastSeen===null||memoVisible()){lastSeen=maxTs;try{localStorage.setItem(KEY+"-seen",String(lastSeen));}catch(e){}}
+  document.getElementById("mbadge").classList.toggle("on",memos.some(m=>(m.ts||0)>lastSeen));
 }
 document.getElementById("mform").addEventListener("submit",e=>{
   e.preventDefault();const x=mtext.value.trim();if(!x)return;
@@ -275,9 +286,9 @@ document.getElementById("mform").addEventListener("submit",e=>{
 mtext.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();document.getElementById("mform").requestSubmit();}});
 mlist.addEventListener("click",e=>{const b=e.target.closest(".del");if(b){memos=memos.filter(m=>String(m.id)!==b.dataset.id);renderMemos();}});
 const memoEl=document.getElementById("memo");
-document.getElementById("memobtn").onclick=()=>memoEl.classList.toggle("open");
+document.getElementById("memobtn").onclick=()=>{memoEl.classList.toggle("open");updateBadge();};
 document.getElementById("mclose").onclick=()=>{if(innerWidth<=760)memoEl.classList.remove("open");else{memoEl.style.display="none";document.getElementById("memobtn").style.display="inline-block";}};
-document.getElementById("memobtn").addEventListener("click",()=>{if(innerWidth>760){memoEl.style.display="";document.getElementById("memobtn").style.display="";}});
+document.getElementById("memobtn").addEventListener("click",()=>{if(innerWidth>760){memoEl.style.display="";document.getElementById("memobtn").style.display="";}updateBadge();});
 // メモ欄の操作はマップに伝えない
 ["pointerdown","wheel"].forEach(ev=>memoEl.addEventListener(ev,e=>e.stopPropagation()));
 
