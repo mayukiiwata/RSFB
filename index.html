@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ビビアミ作戦ボード</title>
+<style>
+  :root{--bar:#1d2330;--btn:#2c3446;--on:#f2b93b;--txt:#eef1f6}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#1e2228;color:var(--txt);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+  #view{position:fixed;inset:0;overflow:hidden;cursor:grab}
+  #view.draw{cursor:crosshair}
+  #stage{position:absolute;left:0;top:0;transform-origin:0 0}
+  #stage img{display:block;pointer-events:none}
+  #stage svg{position:absolute;left:0;top:0;overflow:visible}
+  .bar{position:fixed;z-index:5;display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:var(--bar);padding:8px;border-radius:14px;box-shadow:0 4px 18px #0008}
+  #tools{left:50%;transform:translateX(-50%);bottom:12px;max-width:calc(100vw - 16px);justify-content:center}
+  #top{left:12px;top:12px}
+  button{background:var(--btn);color:var(--txt);border:0;border-radius:10px;padding:8px 11px;font-size:14px;font-weight:600;cursor:pointer;min-width:42px;font-family:inherit}
+  button.on{background:var(--on);color:#222}
+  .sw{width:30px;height:30px;min-width:30px;padding:0;border-radius:50%;border:3px solid transparent}
+  .sw.on{border-color:#fff;background:inherit}
+  .sep{width:1px;height:26px;background:#fff3;margin:0 2px}
+  #symrow{display:none}
+  #toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .3s;pointer-events:none}
+  #toast.show{opacity:1}
+  #title{font-weight:700;font-size:14px;padding:0 4px}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage"><img id="map" src="map.jpg" alt="map"><svg id="svg"></svg></div></div>
+
+<div class="bar" id="top">
+  <span id="title">ビビアミ作戦ボード</span>
+  <button id="undo" title="ひとつ戻す">↶ 戻す</button>
+  <button id="clear" title="全部消す">全消去</button>
+  <button id="share" title="この作戦を共有するリンクをコピー">🔗 共有リンク</button>
+  <button id="png" title="画像で保存">🖼 画像保存</button>
+</div>
+
+<div class="bar" id="tools">
+  <button data-tool="move" class="on">✋ 移動</button>
+  <button data-tool="arrow">➜ 矢印</button>
+  <button data-tool="pen">✎ ペン</button>
+  <button data-tool="piece">● 駒</button>
+  <button data-tool="sym">◯ 記号</button>
+  <button data-tool="erase">⌫ 消す</button>
+  <span class="sep"></span>
+  <span id="colors"></span>
+  <span class="sep" id="symsep" style="display:none"></span>
+  <span id="symrow">
+    <button data-sym="circle" class="on">◯</button>
+    <button data-sym="cross">✕</button>
+    <button data-sym="tri">△</button>
+    <button data-sym="star">★</button>
+    <button data-sym="flag">⚑</button>
+  </span>
+</div>
+<div id="toast"></div>
+
+<script>
+const COLORS = ["#ff3b30","#2f7bff","#ffd60a","#34c759","#ffffff","#000000"];
+const view = document.getElementById("view"), stage = document.getElementById("stage");
+const svg = document.getElementById("svg"), img = document.getElementById("map");
+const NS = "http://www.w3.org/2000/svg";
+let W = 0, H = 0, cam = {x:0, y:0, s:1};
+let tool = "move", color = COLORS[0], sym = "circle";
+let items = [], history = [], seq = 1;
+const KEY = "vividarmy-board-v1";
+
+// ---------- toolbar ----------
+const colorsEl = document.getElementById("colors");
+COLORS.forEach((c,i)=>{const b=document.createElement("button");b.className="sw"+(i?"":" on");b.style.background=c;b.onclick=()=>{color=c;[...colorsEl.children].forEach(x=>x.classList.toggle("on",x===b));};colorsEl.appendChild(b);});
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll("[data-tool]").forEach(x=>x.classList.toggle("on",x===b));view.classList.toggle("draw",tool!=="move");const s=tool==="sym";document.getElementById("symrow").style.display=s?"inline-flex":"none";document.getElementById("symsep").style.display=s?"":"none";});
+document.querySelectorAll("[data-sym]").forEach(b=>b.onclick=()=>{sym=b.dataset.sym;document.querySelectorAll("[data-sym]").forEach(x=>x.classList.toggle("on",x===b));});
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),2200);}
+
+// ---------- camera ----------
+function apply(){stage.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;}
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H)*0.95;cam={s,x:(innerWidth-W*s)/2,y:(innerHeight-H*s)/2};apply();}
+function toMap(cx,cy){return {x:(cx-cam.x)/cam.s,y:(cy-cam.y)/cam.s};}
+function zoomAt(cx,cy,f){const ns=Math.min(4,Math.max(0.05,cam.s*f));f=ns/cam.s;cam.x=cx-(cx-cam.x)*f;cam.y=cy-(cy-cam.y)*f;cam.s=ns;apply();}
+view.addEventListener("wheel",e=>{e.preventDefault();
+  if(!e.ctrlKey&&(e.deltaX!==0||Math.abs(e.deltaY)<40)){cam.x-=e.deltaX;cam.y-=e.deltaY;apply();return;} // トラックパッド2本指＝移動
+  zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)));},{passive:false}); // ピンチ・ホイール＝拡大縮小
+
+// ---------- drawing helpers ----------
+function el(name,attrs,parent){const e=document.createElementNS(NS,name);for(const k in attrs)e.setAttribute(k,attrs[k]);(parent||svg).appendChild(e);return e;}
+function starPts(x,y,r){let p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*0.45:r;p.push((x+rr*Math.cos(a)).toFixed(1)+","+(y+rr*Math.sin(a)).toFixed(1));}return p.join(" ");}
+function textColor(c){return (c==="#ffffff"||c==="#ffd60a")?"#111":"#fff";}
+function draw(it,parent){
+  const g=el("g",{"data-id":it.id},parent);
+  if(it.t==="arrow"){
+    const dx=it.x2-it.x1,dy=it.y2-it.y1,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,h=it.w*4.2;
+    const bx=it.x2-ux*h,by=it.y2-uy*h;
+    el("line",{x1:it.x1,y1:it.y1,x2:bx,y2:by,stroke:"#000a","stroke-width":it.w*1.9,"stroke-linecap":"round"},g);
+    el("line",{x1:it.x1,y1:it.y1,x2:bx,y2:by,stroke:it.c,"stroke-width":it.w,"stroke-linecap":"round"},g);
+    const p=`${it.x2},${it.y2} ${bx-uy*h*0.6},${by+ux*h*0.6} ${bx+uy*h*0.6},${by-ux*h*0.6}`;
+    el("polygon",{points:p,fill:it.c,stroke:"#000a","stroke-width":it.w*0.45,"stroke-linejoin":"round"},g);
+  }else if(it.t==="pen"){
+    let d="";for(let i=0;i<it.p.length;i+=2)d+=(i?"L":"M")+it.p[i].toFixed(1)+","+it.p[i+1].toFixed(1);
+    el("path",{d,fill:"none",stroke:"#000a","stroke-width":it.w*1.9,"stroke-linecap":"round","stroke-linejoin":"round"},g);
+    el("path",{d,fill:"none",stroke:it.c,"stroke-width":it.w,"stroke-linecap":"round","stroke-linejoin":"round"},g);
+  }else if(it.t==="piece"){
+    el("circle",{cx:it.x,cy:it.y,r:it.r,fill:it.c,stroke:"#000","stroke-width":it.r*0.16},g);
+    const t=el("text",{x:it.x,y:it.y,"font-size":it.r*1.15,"font-weight":"800","text-anchor":"middle","dominant-baseline":"central",fill:textColor(it.c),"font-family":"sans-serif"},g);t.textContent=it.n;
+  }else if(it.t==="sym"){
+    const r=it.r,sw=r*0.22,o={fill:"none",stroke:it.c,"stroke-width":sw,"stroke-linecap":"round","stroke-linejoin":"round"},sh={...o,stroke:"#000a","stroke-width":sw*1.8};
+    const shapes=[];
+    if(it.s==="circle")shapes.push(["circle",{cx:it.x,cy:it.y,r}]);
+    if(it.s==="cross")shapes.push(["path",{d:`M${it.x-r},${it.y-r}L${it.x+r},${it.y+r}M${it.x+r},${it.y-r}L${it.x-r},${it.y+r}`}]);
+    if(it.s==="tri")shapes.push(["polygon",{points:`${it.x},${it.y-r} ${it.x+r*0.95},${it.y+r*0.7} ${it.x-r*0.95},${it.y+r*0.7}`}]);
+    if(it.s==="star")shapes.push(["polygon",{points:starPts(it.x,it.y,r*1.15)}]);
+    if(it.s==="flag")shapes.push(["path",{d:`M${it.x-r*0.6},${it.y+r}L${it.x-r*0.6},${it.y-r}L${it.x+r*0.8},${it.y-r*0.55}L${it.x-r*0.6},${it.y-r*0.1}`}]);
+    shapes.forEach(([n,a])=>el(n,{...a,...sh},g));
+    shapes.forEach(([n,a])=>el(n,{...a,...o,...(it.s==="star"||it.s==="flag"?{fill:it.c,"fill-opacity":"0.85"}:{})},g));
+    el("circle",{cx:it.x,cy:it.y,r:r*1.2,fill:"transparent"},g); // つかみやすく
+  }
+  return g;
+}
+function render(){svg.innerHTML="";items.forEach(it=>draw(it));save();}
+function snapshot(){history.push(JSON.stringify(items));if(history.length>100)history.shift();}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({items,seq}));}catch(e){}}
+function nextNum(c){return items.filter(i=>i.t==="piece"&&i.c===c).length+1;}
+
+// ---------- pointer handling ----------
+const pts=new Map(); let act=null, pinch=null;
+view.addEventListener("pointerdown",e=>{
+  view.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===2){ // ピンチで拡大縮小
+    if(act&&act.temp){act.temp.remove();} act=null;
+    const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};return;
+  }
+  const m=toMap(e.clientX,e.clientY);
+  const g=e.target.closest&&e.target.closest("g[data-id]");
+  const hit=g?items.find(i=>String(i.id)===g.dataset.id):null;
+  if(tool==="erase"){if(hit){snapshot();items=items.filter(i=>i!==hit);render();}act={type:"erase"};return;}
+  if(tool==="move"){
+    if(hit&&(hit.t==="piece"||hit.t==="sym")){snapshot();act={type:"drag",it:hit,ox:hit.x-m.x,oy:hit.y-m.y};}
+    else act={type:"pan",sx:e.clientX,sy:e.clientY,cx:cam.x,cy:cam.y};
+    return;
+  }
+  const w=6/cam.s, r=16/cam.s;
+  if(tool==="arrow"){act={type:"arrow",it:{id:seq++,t:"arrow",c:color,w,x1:m.x,y1:m.y,x2:m.x,y2:m.y}};act.temp=draw(act.it);}
+  if(tool==="pen"){act={type:"pen",it:{id:seq++,t:"pen",c:color,w:w*0.7,p:[m.x,m.y]}};act.temp=draw(act.it);}
+  if(tool==="piece"){snapshot();items.push({id:seq++,t:"piece",c:color,r,x:m.x,y:m.y,n:nextNum(color)});render();}
+  if(tool==="sym"){snapshot();items.push({id:seq++,t:"sym",s:sym,c:color,r:r*1.3,x:m.x,y:m.y});render();}
+});
+view.addEventListener("pointermove",e=>{
+  if(!pts.has(e.pointerId))return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&pts.size===2){const [a,b]=[...pts.values()];const d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
+    cam.x+=cx-pinch.cx;cam.y+=cy-pinch.cy;zoomAt(cx,cy,d/pinch.d);pinch={d,cx,cy};return;}
+  if(!act)return;
+  const m=toMap(e.clientX,e.clientY);
+  if(act.type==="pan"){cam.x=act.cx+e.clientX-act.sx;cam.y=act.cy+e.clientY-act.sy;apply();}
+  else if(act.type==="drag"){act.it.x=m.x+act.ox;act.it.y=m.y+act.oy;render();}
+  else if(act.type==="arrow"){act.it.x2=m.x;act.it.y2=m.y;act.temp.remove();act.temp=draw(act.it);}
+  else if(act.type==="pen"){const p=act.it.p,lx=p[p.length-2],ly=p[p.length-1];if(Math.hypot(m.x-lx,m.y-ly)>2/cam.s){p.push(m.x,m.y);act.temp.remove();act.temp=draw(act.it);}}
+  else if(act.type==="erase"){const t=document.elementFromPoint(e.clientX,e.clientY);const g=t&&t.closest&&t.closest("g[data-id]");if(g){snapshot();items=items.filter(i=>String(i.id)!==g.dataset.id);render();}}
+});
+function up(e){
+  pts.delete(e.pointerId);
+  if(pts.size<2)pinch=null;
+  if(!act)return;
+  if(act.type==="arrow"){act.temp.remove();const it=act.it;if(Math.hypot(it.x2-it.x1,it.y2-it.y1)>10/cam.s){snapshot();items.push(it);}render();}
+  if(act.type==="pen"){act.temp.remove();if(act.it.p.length>=4){snapshot();items.push(act.it);}render();}
+  act=null;
+}
+view.addEventListener("pointerup",up);view.addEventListener("pointercancel",up);
+
+// ---------- buttons ----------
+document.getElementById("undo").onclick=()=>{if(!history.length)return toast("これ以上戻せません");items=JSON.parse(history.pop());render();};
+document.getElementById("clear").onclick=()=>{if(!items.length)return;if(confirm("書き込みを全部消しますか？")){snapshot();items=[];render();toast("全部消しました（↶で戻せます）");}};
+addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key==="z"){e.preventDefault();document.getElementById("undo").click();}});
+
+// 共有リンク：書き込みを圧縮してURLの後ろに付ける
+async function pack(obj){const s=new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("deflate-raw"));const buf=new Uint8Array(await new Response(s).arrayBuffer());let b="";buf.forEach(x=>b+=String.fromCharCode(x));return btoa(b).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+async function unpack(str){const b=atob(str.replace(/-/g,"+").replace(/_/g,"/"));const u=Uint8Array.from(b,c=>c.charCodeAt(0));const s=new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return JSON.parse(await new Response(s).text());}
+function round(o){return JSON.parse(JSON.stringify(o,(k,v)=>typeof v==="number"?Math.round(v*10)/10:v));}
+document.getElementById("share").onclick=async()=>{
+  const url=location.href.split("#")[0]+"#p="+await pack(round({items}));
+  try{await navigator.clipboard.writeText(url);toast("共有リンクをコピーしました。LINEなどに貼ってください");}
+  catch(e){prompt("このリンクをコピーしてください",url);}
+};
+// 画像保存：マップ全体＋書き込みを1枚のPNGに
+document.getElementById("png").onclick=async()=>{
+  toast("画像を作っています…");
+  const sc=Math.min(1,4000/W),c=document.createElement("canvas");c.width=W*sc;c.height=H*sc;const x=c.getContext("2d");
+  x.drawImage(img,0,0,c.width,c.height);
+  const s=new XMLSerializer().serializeToString(Object.assign(svg.cloneNode(true),{}));
+  const src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s.replace("<svg",`<svg xmlns="${NS}" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"`));
+  const si=new Image();si.onload=()=>{x.drawImage(si,0,0,c.width,c.height);c.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="作戦ボード.png";a.click();toast("画像を保存しました");},"image/png");};si.src=src;
+};
+
+// ---------- start ----------
+img.onload=async()=>{
+  W=img.naturalWidth;H=img.naturalHeight;img.width=W;img.height=H;
+  svg.setAttribute("width",W);svg.setAttribute("height",H);svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  fit();
+  const m=location.hash.match(/#p=([\w-]+)/);
+  if(m){try{const d=await unpack(m[1]);items=d.items||[];seq=Math.max(0,...items.map(i=>i.id))+1;toast("共有された作戦を開きました");}catch(e){toast("共有リンクを読み込めませんでした");}}
+  else{try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(d){items=d.items||[];seq=d.seq||1;}}catch(e){}}
+  render();
+};
+if(img.complete&&img.naturalWidth)img.onload();
+</script>
+</body>
+</html>
