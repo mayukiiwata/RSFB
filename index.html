@@ -251,11 +251,27 @@ document.getElementById("share").onclick=async()=>{
 // 画像保存：マップ全体＋書き込みを1枚のPNGに
 document.getElementById("png").onclick=async()=>{
   toast("画像を作っています…");
-  const sc=Math.min(1,4000/W),c=document.createElement("canvas");c.width=W*sc;c.height=H*sc;const x=c.getContext("2d");
-  x.drawImage(img,0,0,c.width,c.height);
-  const s=new XMLSerializer().serializeToString(Object.assign(svg.cloneNode(true),{}));
-  const src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s.replace("<svg",`<svg xmlns="${NS}" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"`));
-  const si=new Image();si.onload=()=>{x.drawImage(si,0,0,c.width,c.height);c.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="作戦ボード.png";a.click();toast("画像を保存しました");},"image/png");};si.src=src;
+  try{
+    const sc=Math.min(1,4000/W),c=document.createElement("canvas");c.width=Math.round(W*sc);c.height=Math.round(H*sc);const x=c.getContext("2d");
+    x.drawImage(img,0,0,c.width,c.height);
+    // 書き込みのSVGを画像にする（選択の点線と白い丸は写さない）
+    const cl=svg.cloneNode(true);
+    cl.querySelectorAll("[data-handle],[stroke-dasharray]").forEach(e=>e.remove());
+    cl.setAttribute("xmlns",NS);cl.setAttribute("width",W);cl.setAttribute("height",H);cl.setAttribute("viewBox",`0 0 ${W} ${H}`);
+    const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)],{type:"image/svg+xml"}));
+    const si=new Image();
+    await new Promise((ok,ng)=>{si.onload=ok;si.onerror=ng;si.src=url;});
+    x.drawImage(si,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.9));
+    const file=new File([blob],"作戦ボード.jpg",{type:"image/jpeg"});
+    // スマホ：共有メニューから「画像を保存」できるようにする
+    if(navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia("(pointer:coarse)").matches){
+      try{await navigator.share({files:[file],title:"作戦ボード"});toast("共有メニューから保存してください");return;}catch(e){if(e.name==="AbortError")return;}
+    }
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="作戦ボード.jpg";document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    toast("「ダウンロード」フォルダに保存しました");
+  }catch(e){console.error(e);toast("画像を作れませんでした。もう一度お試しください");}
 };
 
 
