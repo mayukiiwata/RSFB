@@ -270,7 +270,7 @@ document.getElementById("png").onclick=async()=>{
     }
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="作戦ボード.jpg";document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
-    toast("「ダウンロード」フォルダに保存しました");
+    toast("画像を保存しました（ブラウザの保存先に入っています）");
   }catch(e){console.error(e);toast("画像を作れませんでした。もう一度お試しください");}
 };
 
