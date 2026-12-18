@@ -178,9 +178,10 @@ function draw(it,parent){
   if(it.t==="plant"||it.t==="fort"){
     const isF=it.t==="fort",c=isF?uvToPx(it.u+0.5,it.v+0.5):uvToPx(it.u,it.v),bad=!isF&&!zoneOK.has(it.id);
     const r=isF?7:3.6;
-    if(isF){el("rect",{x:c.x-r,y:c.y-r,width:r*2,height:r*2,rx:1.6,fill:"#2f6bff",stroke:"#fff","stroke-width":1},g);}
-    else el("circle",{cx:c.x,cy:c.y,r,fill:bad?"#9a9a9a":"#38b6ff",stroke:"#fff","stroke-width":0.8},g);
-    const t=el("text",{x:c.x,y:c.y+0.3,"font-size":isF?9:5.2,"text-anchor":"middle","dominant-baseline":"central",fill:"#fff","font-weight":"800","font-family":"sans-serif"},g);t.textContent=isF?"要":"⚡";
+    const fc=bad?"#9a9a9a":zc(it),bc=fc==="#ffffff"?"#333":"#fff";
+    if(isF){el("rect",{x:c.x-r,y:c.y-r,width:r*2,height:r*2,rx:1.6,fill:fc,stroke:bc,"stroke-width":1},g);}
+    else el("circle",{cx:c.x,cy:c.y,r,fill:fc,stroke:bc,"stroke-width":0.8},g);
+    const t=el("text",{x:c.x,y:c.y+0.3,"font-size":isF?9:5.2,"text-anchor":"middle","dominant-baseline":"central",fill:bad?"#fff":textColor(fc),"font-weight":"800","font-family":"sans-serif"},g);t.textContent=isF?"要":"⚡";
     el("circle",{cx:c.x,cy:c.y,r:r*1.8,fill:"transparent"},g);
   }
   if(it.t==="pin"){
@@ -225,18 +226,27 @@ function placeErr(t,u,v,selfId){
 }
 // 辺がくっつく or 重なる → つながる（角だけはダメ）
 function linked(a,b){const ou=a.u0<=b.u1&&b.u0<=a.u1,ov=a.v0<=b.v1&&b.v0<=a.v1,tu=a.u0<=b.u1+1&&b.u0<=a.u1+1,tv=a.v0<=b.v1+1&&b.v0<=a.v1+1;return (ou&&tv)||(tu&&ov);}
-let zoneOK=new Set(),zoneCells=0;
+let zoneOK=new Set(),zoneCells={};
+const zc=it=>it.c||"#ff3b30";
+// 要塞から、同じ色の発電所だけをたどってつなぐ（違う色どうしはつながらない）
+function calcNet(excl){
+  const gs=items.filter(i=>(i.t==="plant"||i.t==="fort")&&i.id!==excl),R=new Map(gs.map(i=>[i.id,rangeOf(i)])),ok=new Set();
+  const q=gs.filter(i=>i.t==="fort");q.forEach(i=>ok.add(i.id));
+  while(q.length){const a=q.shift();for(const b of gs){if(b.t!=="plant"||ok.has(b.id)||zc(b)!==zc(a))continue;if(linked(R.get(a.id),R.get(b.id))){ok.add(b.id);q.push(b);}}}
+  return {gs,R,ok};
+}
+// 置いた発電所の色：くっついた要塞グループの色（選んでいる色を優先）
+function pickColor(it){const {gs,R,ok}=calcNet(it.id),r=rangeOf(it),cs=[];
+  for(const o of gs)if(ok.has(o.id)&&linked(r,R.get(o.id))&&!cs.includes(zc(o)))cs.push(zc(o));
+  return cs.includes(it.c)?it.c:cs.includes(color)?color:(cs[0]||it.c||color);}
 function drawZones(){
-  const gs=items.filter(i=>i.t==="plant"||i.t==="fort");zoneOK=new Set();zoneCells=0;if(!gs.length)return;
-  const R=new Map(gs.map(i=>[i.id,rangeOf(i)]));
-  const q=gs.filter(i=>i.t==="fort");q.forEach(i=>zoneOK.add(i.id));
-  while(q.length){const a=q.shift();for(const b of gs){if(b.t!=="plant"||zoneOK.has(b.id))continue;if(linked(R.get(a.id),R.get(b.id))){zoneOK.add(b.id);q.push(b);}}}
-  const red=new Set(),gray=new Set();
-  for(const it of gs){const r=R.get(it.id),S=zoneOK.has(it.id)?red:gray;for(let u=r.u0;u<=r.u1;u++)for(let v=r.v0;v<=r.v1;v++)S.add(u+","+v);}
-  red.forEach(k=>gray.delete(k));zoneCells=[...red].length;
+  const {gs,R,ok}=calcNet(null);zoneOK=ok;zoneCells={};if(!gs.length)return;
+  const gray=new Set(),cols=new Map();
+  for(const it of gs){const r=R.get(it.id);let S=gray;if(ok.has(it.id)){const c=zc(it);if(!cols.has(c))cols.set(c,new Set());S=cols.get(c);}for(let u=r.u0;u<=r.u1;u++)for(let v=r.v0;v<=r.v1;v++)S.add(u+","+v);}
+  cols.forEach((S,c)=>zoneCells[c]=S.size);
   const g=el("g",{"pointer-events":"none"});
   const P=(u,v)=>{const p=uvToPx(u,v);return p.x.toFixed(1)+","+p.y.toFixed(1);};
-  for(const [S,col,fo] of [[gray,"#8a8a8a",0.22],[red,"#ff3b30",0.16]]){
+  for(const [S,col,fo] of [[gray,"#8a8a8a",0.22],...[...cols].map(([c,S])=>[S,c,0.16])]){
     if(!S.size)continue;let f="",b="";
     S.forEach(k=>{const [u,v]=k.split(",").map(Number);
       f+=`M${P(u-0.5,v-0.5)}L${P(u+0.5,v-0.5)}L${P(u+0.5,v+0.5)}L${P(u-0.5,v+0.5)}Z`;
@@ -248,9 +258,9 @@ function drawZones(){
     el("path",{d:b,fill:"none",stroke:col,"stroke-width":1.6,"stroke-linecap":"round"},g);
   }
 }
-function zoneSummary(){const f=items.filter(i=>i.t==="fort").length,p=items.filter(i=>i.t==="plant"),ok=p.filter(i=>zoneOK.has(i.id)).length;
-  if(!f)return `発電所${p.length}基（要塞がまだありません）`;
-  return `要塞${f}・発電所${p.length}基（つながり${ok}）・範囲${zoneCells}マス`;}
+function zoneSummary(c){const f=items.filter(i=>i.t==="fort"&&zc(i)===c).length,ok=items.filter(i=>i.t==="plant"&&zc(i)===c&&zoneOK.has(i.id)).length,ng=items.filter(i=>i.t==="plant"&&!zoneOK.has(i.id)).length;
+  if(!f)return `この色の要塞がまだありません（つながっていない発電所${ng}基）`;
+  return `この色：要塞${f}・発電所${ok}基・範囲${zoneCells[c]||0}マス`+(ng?`（つながっていない発電所${ng}基）`:"");}
 
 // ---------- pointer handling ----------
 const pts=new Map(); let act=null, pinch=null;
@@ -281,7 +291,7 @@ view.addEventListener("pointerdown",e=>{
   if(tool==="pen"){act={type:"pen",it:{id:uid(),ts:Date.now(),t:"pen",c:color,w:w*0.7,p:[m.x,m.y]}};act.temp=draw(act.it);}
   if(tool==="piece"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"piece",c:color,r,x:m.x,y:m.y,n:nextNum(color)});render();}
   if(tool==="pin"){snapshot();const it={id:uid(),ts:Date.now(),t:"pin",c:color,r:r*1.1,x:m.x,y:m.y,txt:""};items.push(it);render();openPin(it,true);return;}
-  if(tool==="plant"||tool==="fort"){const t=snapTile(tool,m.x,m.y),why=placeErr(tool,t.u,t.v,null);if(why){toast(why);return;}snapshot();items.push({id:uid(),ts:Date.now(),t:tool,u:t.u,v:t.v});render();toast(zoneSummary());return;}
+  if(tool==="plant"||tool==="fort"){const t=snapTile(tool,m.x,m.y),why=placeErr(tool,t.u,t.v,null);if(why){toast(why);return;}snapshot();const it={id:uid(),ts:Date.now(),t:tool,u:t.u,v:t.v,c:color};if(tool==="plant")it.c=pickColor(it);items.push(it);render();toast(zoneSummary(it.c));return;}
   if(tool==="sym"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"sym",s:sym,c:color,r:r*1.3,x:m.x,y:m.y});render();}
 });
 view.addEventListener("pointermove",e=>{
@@ -292,7 +302,7 @@ view.addEventListener("pointermove",e=>{
   if(!act)return;
   const m=toMap(e.clientX,e.clientY);
   if(act.type==="pan"){cam.x=act.cx+e.clientX-act.sx;cam.y=act.cy+e.clientY-act.sy;apply();}
-  else if(act.type==="gdrag"){const t=snapTile(act.it.t,m.x,m.y);if((t.u!==act.it.u||t.v!==act.it.v)&&!placeErr(act.it.t,t.u,t.v,act.it.id)){act.it.u=t.u;act.it.v=t.v;act.moved=true;render();}}
+  else if(act.type==="gdrag"){const t=snapTile(act.it.t,m.x,m.y);if((t.u!==act.it.u||t.v!==act.it.v)&&!placeErr(act.it.t,t.u,t.v,act.it.id)){act.it.u=t.u;act.it.v=t.v;if(act.it.t==="plant")act.it.c=pickColor(act.it);act.moved=true;render();}}
   else if(act.type==="drag"){act.it.x=m.x+act.ox;act.it.y=m.y+act.oy;render();}
   else if(act.type==="resize"){act.it.r=Math.max(4/cam.s,Math.hypot(m.x-act.it.x,m.y-act.it.y)/act.k);render();}
   else if(act.type==="arrow"){act.it.x2=m.x;act.it.y2=m.y;act.temp.remove();act.temp=draw(act.it);}
@@ -305,7 +315,7 @@ function up(e){
   if(!act)return;
   if(act.type==="arrow"){act.temp.remove();const it=act.it;if(Math.hypot(it.x2-it.x1,it.y2-it.y1)>10/cam.s){snapshot();items.push(it);}render();}
   if(act.type==="pen"){act.temp.remove();if(act.it.p.length>=4){snapshot();items.push(act.it);}render();}
-  if(act.type==="gdrag"&&act.moved)toast(zoneSummary());
+  if(act.type==="gdrag"&&act.moved)toast(zoneSummary(act.it.c));
   if(act.type==="drag"&&act.it.t==="pin"&&Math.hypot(e.clientX-act.sx,e.clientY-act.sy)<6){const it=act.it;act=null;openPin(it,false);return;}
   act=null;
 }
