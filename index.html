@@ -217,11 +217,14 @@ function tileAt(u,v){if(u<0||u>=1280||v<-640||v>=640)return 128;return rock?rock
 function snapTile(t,x,y){const p=pxToUV(x,y);return t==="fort"?{u:Math.round(p.u-0.5),v:Math.round(p.v-0.5)}:{u:Math.round(p.u),v:Math.round(p.v)};}
 function foot(t,u,v){return t==="fort"?[[u,v],[u+1,v],[u,v+1],[u+1,v+1]]:[[u,v]];}
 function rangeOf(it){const k=it.t==="fort"?[4,5]:[2,2];return {u0:it.u-k[0],u1:it.u+k[1],v0:it.v-k[0],v1:it.v+k[1]};}
-function placeErr(t,u,v,selfId){
+function placeErr(t,u,v,selfId,c){
   for(const [a,b] of foot(t,u,v)){const s=tileAt(a,b);if(s===255)return "岩・山の上には置けません";if(s>=100)return "マップの外には置けません";}
   const mine=foot(t,u,v).map(p=>p.join(","));
   for(const it of items){if(it.id===selfId||(it.t!=="plant"&&it.t!=="fort"))continue;
     const o=foot(it.t,it.u,it.v).map(p=>p.join(","));if(o.some(k=>mine.includes(k)))return "ほかの発電所・要塞と同じ場所には置けません";}
+  // 条件⑧：違う色の発電所の範囲に、要塞の範囲を被せて置けない
+  if(t==="fort"){const {gs,R,ok}=calcNet(selfId),fr=rangeOf({t,u,v});
+    for(const o of gs)if(o.t==="plant"&&ok.has(o.id)&&zc(o)!==c){const r=R.get(o.id);if(fr.u0<=r.u1&&r.u0<=fr.u1&&fr.v0<=r.v1&&r.v0<=fr.v1)return "違う色の発電所の範囲に、要塞は被せて置けません";}}
   return "";
 }
 // 辺がくっつく or 重なる → つながる（角だけはダメ）
@@ -291,7 +294,7 @@ view.addEventListener("pointerdown",e=>{
   if(tool==="pen"){act={type:"pen",it:{id:uid(),ts:Date.now(),t:"pen",c:color,w:w*0.7,p:[m.x,m.y]}};act.temp=draw(act.it);}
   if(tool==="piece"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"piece",c:color,r,x:m.x,y:m.y,n:nextNum(color)});render();}
   if(tool==="pin"){snapshot();const it={id:uid(),ts:Date.now(),t:"pin",c:color,r:r*1.1,x:m.x,y:m.y,txt:""};items.push(it);render();openPin(it,true);return;}
-  if(tool==="plant"||tool==="fort"){const t=snapTile(tool,m.x,m.y),why=placeErr(tool,t.u,t.v,null);if(why){toast(why);return;}snapshot();const it={id:uid(),ts:Date.now(),t:tool,u:t.u,v:t.v,c:color};if(tool==="plant")it.c=pickColor(it);items.push(it);render();toast(zoneSummary(it.c));return;}
+  if(tool==="plant"||tool==="fort"){const t=snapTile(tool,m.x,m.y),why=placeErr(tool,t.u,t.v,null,color);if(why){toast(why);return;}snapshot();const it={id:uid(),ts:Date.now(),t:tool,u:t.u,v:t.v,c:color};if(tool==="plant")it.c=pickColor(it);items.push(it);render();toast(zoneSummary(it.c));return;}
   if(tool==="sym"){snapshot();sel=uid();items.push({id:sel,ts:Date.now(),t:"sym",s:sym,c:color,r:r*1.3,x:m.x,y:m.y});render();}
 });
 view.addEventListener("pointermove",e=>{
@@ -302,7 +305,7 @@ view.addEventListener("pointermove",e=>{
   if(!act)return;
   const m=toMap(e.clientX,e.clientY);
   if(act.type==="pan"){cam.x=act.cx+e.clientX-act.sx;cam.y=act.cy+e.clientY-act.sy;apply();}
-  else if(act.type==="gdrag"){const t=snapTile(act.it.t,m.x,m.y);if((t.u!==act.it.u||t.v!==act.it.v)&&!placeErr(act.it.t,t.u,t.v,act.it.id)){act.it.u=t.u;act.it.v=t.v;if(act.it.t==="plant")act.it.c=pickColor(act.it);act.moved=true;render();}}
+  else if(act.type==="gdrag"){const t=snapTile(act.it.t,m.x,m.y);if((t.u!==act.it.u||t.v!==act.it.v)&&!placeErr(act.it.t,t.u,t.v,act.it.id,zc(act.it))){act.it.u=t.u;act.it.v=t.v;if(act.it.t==="plant")act.it.c=pickColor(act.it);act.moved=true;render();}}
   else if(act.type==="drag"){act.it.x=m.x+act.ox;act.it.y=m.y+act.oy;render();}
   else if(act.type==="resize"){act.it.r=Math.max(4/cam.s,Math.hypot(m.x-act.it.x,m.y-act.it.y)/act.k);render();}
   else if(act.type==="arrow"){act.it.x2=m.x;act.it.y2=m.y;act.temp.remove();act.temp=draw(act.it);}
