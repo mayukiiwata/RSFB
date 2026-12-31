@@ -26,14 +26,16 @@ function toObj(a) {
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  // タブごとの保存先（光輝: board / 悠久: boardyk）
+  const P = req.query && req.query.b === "yk" ? "boardyk" : "board";
   if (!REDIS_URL || !REDIS_TOKEN) return res.status(503).json({ error: "storage not connected" });
   try {
     if (req.method === "GET") {
-      const [v] = await pipe([["GET", "board:v"]]);
+      const [v] = await pipe([["GET", P + ":v"]]);
       const vn = Number(v || 0);
       const cv = req.query && req.query.v;
       if (cv !== undefined && Number(cv) === vn) return res.status(200).json({ unchanged: true, v: vn });
-      const [i, m] = await pipe([["HGETALL", "board:i"], ["HGETALL", "board:m"]]);
+      const [i, m] = await pipe([["HGETALL", P + ":i"], ["HGETALL", P + ":m"]]);
       return res.status(200).json({ v: vn, i: toObj(i), m: toObj(m) });
     }
     if (req.method === "POST") {
@@ -44,11 +46,11 @@ module.exports = async (req, res) => {
       const cmds = [];
       for (const o of ops) {
         if (!o || (o.k !== "i" && o.k !== "m") || typeof o.id !== "string" || o.id.length > 40) continue;
-        const key = "board:" + o.k;
+        const key = P + ":" + o.k;
         if (o.v === null || o.v === undefined) cmds.push(["HDEL", key, o.id]);
         else if (typeof o.v === "string" && o.v.length <= 60000) cmds.push(["HSET", key, o.id, o.v]);
       }
-      cmds.push(["INCR", "board:v"]);
+      cmds.push(["INCR", P + ":v"]);
       const out = await pipe(cmds);
       return res.status(200).json({ v: out[out.length - 1] });
     }

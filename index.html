@@ -68,13 +68,18 @@
   #toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .3s;pointer-events:none}
   #toast.show{opacity:1}
   #title{font-weight:700;font-size:14px;padding:0 4px}
+  #tabs{display:inline-flex;background:#11151d;border-radius:9px;padding:2px;gap:2px}
+  #tabs a{color:#fffb;text-decoration:none;font-size:13px;font-weight:700;padding:5px 12px;border-radius:7px}
+  #tabs a.on{background:#3a7bff;color:#fff}
 </style>
 </head>
 <body>
-<div id="view"><div id="stage"><img id="map" src="map.jpg" alt="map"><svg id="svg"></svg></div></div>
+<div id="view"><div id="stage"><img id="map" alt="map"><svg id="svg"></svg></div></div>
 
 <div class="bar" id="top">
   <span id="title">ビビアミ作戦ボード</span>
+  <span id="tabs"><a href="./" data-t="kk">光輝</a><a href="./?t=yk" data-t="yk">悠久</a></span>
+  <button id="gridbtn" title="1マスの大きさを変える" style="display:none">▦ マス</button>
   <span id="status" style="font-size:12px;color:#fff9">⚪ 接続中…</span>
   <button id="undo" title="ひとつ戻す">↶ 戻す</button>
   <button id="clear" title="全部消す">全消去</button>
@@ -125,7 +130,12 @@ let W = 0, H = 0, cam = {x:0, y:0, s:1};
 let tool = "move", color = COLORS[0], sym = "circle";
 let items = [], memos = [], history = [], seq = 1, sel = null; // sel: 選択中の駒・記号のid
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4);
-const KEY = "vividarmy-board-v1";
+// タブ：光輝（kk）と悠久（yk）。書き込みはタブごとに別々に保存する
+const TAB=new URLSearchParams(location.search).get("t")==="yk"?"yk":"kk";
+const KEY = TAB==="yk"?"vividarmy-board-yk":"vividarmy-board-v1";
+const BQ = TAB==="yk"?"b=yk":"";
+img.src = TAB==="yk"?"yuukyu.jpg":"map.jpg";
+document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.t===TAB));
 
 // ---------- toolbar ----------
 const colorsEl = document.getElementById("colors");
@@ -138,7 +148,7 @@ function toast(t){const e=document.getElementById("toast");e.textContent=t;e.cla
 function apply(){stage.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;}
 function fit(){const vw=innerWidth>760?innerWidth-324:innerWidth;const s=Math.min(vw/W,innerHeight/H)*0.95;cam={s,x:(vw-W*s)/2,y:(innerHeight-H*s)/2};apply();}
 function toMap(cx,cy){return {x:(cx-cam.x)/cam.s,y:(cy-cam.y)/cam.s};}
-function zoomAt(cx,cy,f){const ns=Math.min(4,Math.max(0.05,cam.s*f));f=ns/cam.s;cam.x=cx-(cx-cam.x)*f;cam.y=cy-(cy-cam.y)*f;cam.s=ns;apply();}
+function zoomAt(cx,cy,f){const ns=Math.min(TAB==="yk"?8:4,Math.max(0.05,cam.s*f));f=ns/cam.s;cam.x=cx-(cx-cam.x)*f;cam.y=cy-(cy-cam.y)*f;cam.s=ns;apply();}
 view.addEventListener("wheel",e=>{e.preventDefault();
   if(!e.ctrlKey&&(e.deltaX!==0||Math.abs(e.deltaY)<40)){cam.x-=e.deltaX;cam.y-=e.deltaY;apply();return;} // トラックパッド2本指＝移動
   zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)));},{passive:false}); // ピンチ・ホイール＝拡大縮小
@@ -177,11 +187,11 @@ function draw(it,parent){
   }
   if(it.t==="plant"||it.t==="fort"){
     const isF=it.t==="fort",c=isF?uvToPx(it.u+0.5,it.v+0.5):uvToPx(it.u,it.v),bad=!isF&&!zoneOK.has(it.id);
-    const r=isF?7:3.6;
+    const r=(isF?7:3.6)*ICON();
     const fc=bad?"#9a9a9a":zc(it),bc=fc==="#ffffff"?"#333":"#fff";
-    if(isF){el("rect",{x:c.x-r,y:c.y-r,width:r*2,height:r*2,rx:1.6,fill:fc,stroke:bc,"stroke-width":1},g);}
-    else el("circle",{cx:c.x,cy:c.y,r,fill:fc,stroke:bc,"stroke-width":0.8},g);
-    const t=el("text",{x:c.x,y:c.y+0.3,"font-size":isF?9:5.2,"text-anchor":"middle","dominant-baseline":"central",fill:bad?"#fff":textColor(fc),"font-weight":"800","font-family":"sans-serif"},g);t.textContent=isF?"要":"⚡";
+    if(isF){el("rect",{x:c.x-r,y:c.y-r,width:r*2,height:r*2,rx:1.6*ICON(),fill:fc,stroke:bc,"stroke-width":ICON()},g);}
+    else el("circle",{cx:c.x,cy:c.y,r,fill:fc,stroke:bc,"stroke-width":0.8*ICON()},g);
+    const t=el("text",{x:c.x,y:c.y+0.3,"font-size":(isF?9:5.2)*ICON(),"text-anchor":"middle","dominant-baseline":"central",fill:bad?"#fff":textColor(fc),"font-weight":"800","font-family":"sans-serif"},g);t.textContent=isF?"要":"⚡";
     el("circle",{cx:c.x,cy:c.y,r:r*1.8,fill:"transparent"},g);
   }
   if(it.t==="pin"){
@@ -201,7 +211,7 @@ function draw(it,parent){
   }
   return g;
 }
-function render(){svg.innerHTML="";drawZones();items.forEach(it=>draw(it));save();}
+function render(){svg.innerHTML="";drawGrid();drawZones();items.forEach(it=>draw(it));save();}
 function snapshot(){history.push(JSON.stringify(items));if(history.length>100)history.shift();}
 function save(){try{if(!online)localStorage.setItem(KEY,JSON.stringify({items,memos,seq}));}catch(e){}scheduleSync();}
 function nextNum(c){return items.filter(i=>i.t==="piece"&&i.c===c).length+1;}
@@ -209,11 +219,15 @@ function nextNum(c){return items.filter(i=>i.t==="piece"&&i.c===c).length+1;}
 // ---------- 要塞・発電所 ----------
 // ゲームの座標(X,Y) → 地図の位置。マスは (u,v)：X=u+v, Y=u-v
 const GA=3.8008,GB=224.57,GC=2.7495,GD=39.92;
-function uvToPx(u,v){const X=u+v,Y=u-v;return {x:GA*X+GB,y:GC*Y+GD};}
-function pxToUV(x,y){const X=(x-GB)/GA,Y=(y-GD)/GC;return {u:(X+Y)/2,v:(X-Y)/2};}
+// 悠久：真上から見た四角い地図なので、マスは縦横まっすぐの正方形。大きさ（地図のピクセル）は「▦ マス」で変えられる
+const YK_C0=5.4;
+function gridC(){const c=items.find(i=>i.id==="cfg-grid");return c&&c.c>0?c.c:YK_C0;}
+const ICON=()=>TAB==="yk"?gridC()/4.7:1;
+function uvToPx(u,v){if(TAB==="yk"){const C=gridC();return {x:u*C,y:v*C};}const X=u+v,Y=u-v;return {x:GA*X+GB,y:GC*Y+GD};}
+function pxToUV(x,y){if(TAB==="yk"){const C=gridC();return {u:x/C,v:y/C};}const X=(x-GB)/GA,Y=(y-GD)/GC;return {u:(X+Y)/2,v:(X-Y)/2};}
 let rock=null; // 0:置ける 255:岩・山 128:マップの外
-(()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=c.height=1280;const x=c.getContext("2d");x.drawImage(im,0,0);const d=x.getImageData(0,0,1280,1280).data;rock=new Uint8Array(1280*1280);for(let i=0;i<rock.length;i++)rock[i]=d[i*4];};im.src="rock.png";})();
-function tileAt(u,v){if(u<0||u>=1280||v<-640||v>=640)return 128;return rock?rock[(v+640)*1280+u]:0;}
+(()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=c.height=1280;const x=c.getContext("2d");x.drawImage(im,0,0);const d=x.getImageData(0,0,1280,1280).data;rock=new Uint8Array(1280*1280);for(let i=0;i<rock.length;i++)rock[i]=d[i*4];};if(TAB==="kk")im.src="rock.png";})();
+function tileAt(u,v){if(TAB==="yk"){const p=uvToPx(u,v);return (p.x<0||p.y<0||p.x>W||p.y>H)?128:0;}if(u<0||u>=1280||v<-640||v>=640)return 128;return rock?rock[(v+640)*1280+u]:0;}
 function snapTile(t,x,y){const p=pxToUV(x,y);return t==="fort"?{u:Math.round(p.u-0.5),v:Math.round(p.v-0.5)}:{u:Math.round(p.u),v:Math.round(p.v)};}
 function foot(t,u,v){return t==="fort"?[[u,v],[u+1,v],[u,v+1],[u+1,v+1]]:[[u,v]];}
 function rangeOf(it){const k=it.t==="fort"?[4,5]:[2,2];return {u0:it.u-k[0],u1:it.u+k[1],v0:it.v-k[0],v1:it.v+k[1]};}
@@ -222,6 +236,7 @@ function placeErr(t,u,v,selfId,c){
   const mine=foot(t,u,v).map(p=>p.join(","));
   for(const it of items){if(it.id===selfId||(it.t!=="plant"&&it.t!=="fort"))continue;
     const o=foot(it.t,it.u,it.v).map(p=>p.join(","));if(o.some(k=>mine.includes(k)))return "ほかの発電所・要塞と同じ場所には置けません";}
+  if(TAB==="yk"&&t==="fort"&&items.filter(i=>i.t==="fort"&&i.id!==selfId&&zc(i)===c).length>=3)return "要塞は1つの色（連盟）につき3つまでです";
   // 条件⑧：違う色の発電所の範囲に、要塞の範囲を被せて置けない
   if(t==="fort"){const {gs,R,ok}=calcNet(selfId),fr=rangeOf({t,u,v});
     for(const o of gs)if(o.t==="plant"&&ok.has(o.id)&&zc(o)!==c){const r=R.get(o.id);if(fr.u0<=r.u1&&r.u0<=fr.u1&&fr.v0<=r.v1&&r.v0<=fr.v1)return "違う色の発電所の範囲に、要塞は被せて置けません";}}
@@ -258,12 +273,28 @@ function drawZones(){
       if(!S.has(u+","+(v+1)))b+=`M${P(u-0.5,v+0.5)}L${P(u+0.5,v+0.5)}`;
       if(!S.has(u+","+(v-1)))b+=`M${P(u-0.5,v-0.5)}L${P(u+0.5,v-0.5)}`;});
     el("path",{d:f,fill:col,"fill-opacity":fo,stroke:"none"},g);
-    el("path",{d:b,fill:"none",stroke:col,"stroke-width":1.6,"stroke-linecap":"round"},g);
+    el("path",{d:b,fill:"none",stroke:col,"stroke-width":1.6*ICON(),"stroke-linecap":"round"},g);
   }
 }
 function zoneSummary(c){const f=items.filter(i=>i.t==="fort"&&zc(i)===c).length,ok=items.filter(i=>i.t==="plant"&&zc(i)===c&&zoneOK.has(i.id)).length,ng=items.filter(i=>i.t==="plant"&&!zoneOK.has(i.id)).length;
   if(!f)return `この色の要塞がまだありません（つながっていない発電所${ng}基）`;
   return `この色：要塞${f}・発電所${ok}基・範囲${zoneCells[c]||0}マス`+(ng?`（つながっていない発電所${ng}基）`:"");}
+
+// 悠久：薄いマス目（10マスごとに少し濃い線）
+function drawGrid(){
+  if(TAB!=="yk"||!W)return;
+  const C=gridC(),d=el("defs",{});
+  const p1=el("pattern",{id:"yg1",width:C,height:C,patternUnits:"userSpaceOnUse"},d);
+  el("path",{d:`M${C} 0L0 0 0 ${C}`,fill:"none",stroke:"#0002","stroke-width":C*0.05},p1);
+  const p2=el("pattern",{id:"yg10",width:C*10,height:C*10,patternUnits:"userSpaceOnUse"},d);
+  el("rect",{width:C*10,height:C*10,fill:"url(#yg1)"},p2);
+  el("path",{d:`M${C*10} 0L0 0 0 ${C*10}`,fill:"none",stroke:"#0005","stroke-width":C*0.1},p2);
+  el("rect",{x:0,y:0,width:W,height:H,fill:"url(#yg10)","pointer-events":"none"});
+}
+if(TAB==="yk"){const gb=document.getElementById("gridbtn");gb.style.display="";gb.onclick=()=>{
+  const v=prompt("1マスの大きさ（地図の画像の何ピクセルか）\n今："+gridC().toFixed(2)+"（はじめは "+YK_C0+"）\n悠久の地に入れるようになったら、座標から正しい値を計算します",gridC().toFixed(2));
+  const n=parseFloat(v);if(!(n>0.5&&n<200))return;
+  snapshot();items=items.filter(i=>i.id!=="cfg-grid");items.push({id:"cfg-grid",ts:0,t:"cfg",c:n});render();toast("1マスを "+n+" にしました");};}
 
 // ---------- pointer handling ----------
 const pts=new Map(); let act=null, pinch=null;
@@ -444,7 +475,7 @@ async function pushSync(){
   const ops=diffOps();if(!ops.length)return;
   sending=true;
   try{
-    const r=await fetch("/api/board",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
+    const r=await fetch("/api/board"+(BQ?"?"+BQ:""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
     if(r.ok)for(const o of ops){const M=synced[o.k];o.v==null?M.delete(o.id):M.set(o.id,o.v);}
     else toast("保存に失敗しました。もう一度操作してください");
   }catch(e){toast("通信エラー：書き込みが届いていないかもしれません");}
@@ -453,7 +484,7 @@ async function pushSync(){
 async function pull(force){
   if((document.hidden&&!force)||act||syncTimer||sending)return;
   try{
-    const r=await fetch("/api/board"+(ver!==null&&!force?"?v="+ver:""),{cache:"no-store"});
+    const r=await fetch("/api/board?"+[BQ,ver!==null&&!force?"v="+ver:""].filter(Boolean).join("&"),{cache:"no-store"});
     if(!r.ok)throw 0;
     const d=await r.json();
     if(!online){online=true;setStatus();}
